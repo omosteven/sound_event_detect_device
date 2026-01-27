@@ -1,2 +1,6 @@
 /venv
 venv
+/raw_datasets
+raw_datasets
+./raw_datasets
+./venv./raw_datasets
