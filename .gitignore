@@ -17,3 +17,4 @@ raw_datasets
 /yamnet_trained_models
 /student_yamnet
 /teacher_yamnet
+/.idea
