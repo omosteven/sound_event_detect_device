@@ -1,20 +1,20 @@
-/venv
-venv
-/raw_datasets
-raw_datasets
-./raw_datasets
-./venv./raw_datasets
-/10k samples
-/backup_model
-/float_model
-/new
-/old_contents
-/raw
-/raw_datasets
-/raw_but_peaknorm
-/backup_model
-/yamnet_extracted_datasets
-/yamnet_trained_models
-/student_yamnet
-/teacher_yamnet
-/.idea
+venv/
+raw_datasets/
+10k samples/
+backup_model/
+float_model/
+new/
+old_contents/
+raw/
+raw_but_peaknorm/
+yamnet_extracted_datasets/
+yamnet_trained_models/
+student_yamnet/
+teacher_yamnet/
+.idea/
+
+# Model files
+*.pt
+*.pth
+*.ckpt
+*.h5
