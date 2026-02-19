@@ -12,6 +12,9 @@ raw_but_peaknorm/
 student_yamnet/
 teacher_yamnet/
 .idea/
+yamnet_extracted_datasets/student/student_features_dataset_recorded.npz
+yamnet_extracted_datasets/student/student_features_dataset_test.npz
+yamnet_extracted_datasets/student/student_features_dataset_train.npz
 
 # Model files
 *.pt
