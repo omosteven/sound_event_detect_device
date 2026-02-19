@@ -13,3 +13,7 @@ raw_datasets
 /raw_datasets
 /raw_but_peaknorm
 /backup_model
+/yamnet_extracted_datasets
+/yamnet_trained_models
+/student_yamnet
+/teacher_yamnet
