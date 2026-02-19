@@ -8,7 +8,7 @@ old_contents/
 raw/
 raw_but_peaknorm/
 yamnet_extracted_datasets/
-yamnet_trained_models/
+#yamnet_trained_models/
 student_yamnet/
 teacher_yamnet/
 .idea/
