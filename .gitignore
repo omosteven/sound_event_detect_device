@@ -4,3 +4,12 @@ venv
 raw_datasets
 ./raw_datasets
 ./venv./raw_datasets
+/10k samples
+/backup_model
+/float_model
+/new
+/old_contents
+/raw
+/raw_datasets
+/raw_but_peaknorm
+/backup_model

@@ -3,9 +3,6 @@ from collections import defaultdict
 
 class Dataset_Balancer:
     def __init__(self, npz_path):
-        """
-        :param npz_path: Path to your .npz feature dataset
-        """
         self.npz_path = npz_path
         self.load_dataset()
 
@@ -17,9 +14,7 @@ class Dataset_Balancer:
         self.audio_folds = list(data["audio_folds"])
         print(f"Loaded dataset: {len(self.X)} samples")
 
-    # -------------------------------
-    # 1️⃣ Undersampling
-    # -------------------------------
+    # Perform undersampling
     def undersample(self, balanced_out_path=None, discarded_out_path=None):
         # Organize indices per class
         class_dict = defaultdict(list)
@@ -46,13 +41,13 @@ class Dataset_Balancer:
         y_bal = [self.y[i] for i in balanced_indices]
         file_names_bal = [self.file_names[i] for i in balanced_indices]
         audio_folds_bal = [self.audio_folds[i] for i in balanced_indices]
-
+        print(f"Undersampled dataset: {len(X_bal)} samples")
         # Discarded dataset
         X_disc = [self.X[i] for i in discarded_indices]
         y_disc = [self.y[i] for i in discarded_indices]
         file_names_disc = [self.file_names[i] for i in discarded_indices]
         audio_folds_disc = [self.audio_folds[i] for i in discarded_indices]
-
+        print(f"Discarded dataset: {len(X_disc)} samples")
         # Save if paths provided
         if balanced_out_path:
             np.savez_compressed(
@@ -77,10 +72,8 @@ class Dataset_Balancer:
         return np.array(X_bal, dtype=np.float32), np.array(y_bal, dtype=object), \
                np.array(X_disc, dtype=np.float32), np.array(y_disc, dtype=object)
 
-    # -------------------------------
-    # 2️⃣ Oversampling
-    # -------------------------------
-    def oversample(self):
+    # Oversampling
+    def oversample(self, balanced_out_path=None,):
         # Organize indices per class
         class_dict = defaultdict(list)
         for i, label in enumerate(self.y):
@@ -108,5 +101,23 @@ class Dataset_Balancer:
                     file_names_new.append(self.file_names[idx])
                     audio_folds_new.append(self.audio_folds[idx])
 
+
+        # Save if path provided
+        if balanced_out_path:
+            np.savez_compressed(
+                balanced_out_path,
+                file_names=np.array(file_names_new, dtype=object),
+                audio_folds=np.array(audio_folds_new, dtype=object),
+                features=np.array(X_new, dtype=np.float32),
+                labels=np.array(y_new, dtype=object)
+            )
+            print("Oversampled balanced dataset saved to:", balanced_out_path)
+
+
         print(f"Oversampling complete. New dataset size: {len(X_new)} samples")
         return np.array(X_new, dtype=np.float32), np.array(y_new, dtype=object)
+
+
+
+# 'alarm_bell' 'crying' 'gun_shot_or_danger' 'normal_or_noise'
+#  'scream_or_shout' 'silence' 'siren'

@@ -9,12 +9,35 @@ root_data = "raw_datasets"
 class_names = ['siren', 'gun_shot', 'screaming', 'normal', 'distress']
 
 class Sortout_Audios:
-    def __init__(self, urban_sound8k_folder, fsd50k_folder):
+    def __init__(self, urban_sound8k_folder, fsd50k_folder, recorded_samples_folder):
         self.urban_sound8k = [os.path.join(urban_sound8k_folder, folder) for folder in os.listdir(urban_sound8k_folder) if
          os.path.isdir(os.path.join(urban_sound8k_folder, folder))]
 
         self.fsd50k = [os.path.join(fsd50k_folder, folder) for folder in os.listdir(fsd50k_folder) if
          os.path.isdir(os.path.join(fsd50k_folder, folder))]
+
+        self.recorded_samples = [os.path.join(recorded_samples_folder, folder) for folder in os.listdir(recorded_samples_folder) if
+                       os.path.isdir(os.path.join(recorded_samples_folder, folder))]
+
+    def from_raw_recording(self):
+        total_samples = 0
+        audios = []
+
+        for folder in self.recorded_samples:
+            audio_folders = []
+            for file in os.listdir(folder):
+                if len(file) < 11:
+                    continue
+                path = os.path.join(folder, file)
+                total_samples += 1
+                match = re.match(r"^([^_]+)_", file)
+                if not match:
+                    continue
+
+                file_label = match.group(1)
+                audio_folders.append((file, file_label, file_label, path))
+            audios.extend(audio_folders)
+        return audios
 
     def from_urban_sound8k(self):
         needed_audios_order_by_fold = {}
@@ -90,21 +113,23 @@ class Sortout_Audios:
         discard  = [403439]
         classes_to_restructure_datasets_mapping = {
             'Siren': 'siren',
+
             'Doorbell': 'alarm_bell',
             'Car_alarm': 'alarm_bell',
+
             'Screaming': 'scream_or_shout',
-            'Crying_and_sobbing': 'crying',
-            # 'Groan' : 'screaming',
+            'Crying_and_sobbing': 'scream_or_shout',
+            'Groan' : 'scream_or_shout',
             'Shout': 'scream_or_shout',
             # 'Laughter': 'laughter',
             'Speech': 'normal_or_noise',
-            # 'Church_bell': 'bell',
+            'Church_bell': 'alarm_bell',
             'Jingle_bell': 'alarm_bell',
             'Cowbell': 'alarm_bell',
             'Chime': 'alarm_bell',
             'Bicycle_bell': 'alarm_bell',
             'Gunshot_and_gunfire': 'gun_shot_or_danger',
-            'Fireworks': 'gun_shot_or_danger',
+            # 'Fireworks': 'gun_shot_or_danger',
             # 'Explosion': 'danger_bang',
             # 'Thunderstorm': 'danger_bang',
             'Background_noise': 'normal_or_noise',

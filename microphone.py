@@ -1,138 +1,155 @@
 import numpy as np
 import sounddevice as sd
-import librosa
 import tensorflow as tf
+import librosa
 
-# -------------------------------
-# Configuration
-# -------------------------------
-SAMPLE_RATE = 8000
-RECORD_SECONDS = 10.0
-N_MFCC = 8
-FRAME_SIZE_MS = 25
-HOP_SIZE_MS = 10
-N_FRAMES = 300
 
-# Derived
-FRAME_SIZE = int(FRAME_SIZE_MS * SAMPLE_RATE / 1000)   # 200 samples
-HOP_SIZE   = int(HOP_SIZE_MS * SAMPLE_RATE / 1000)     # 80 samples
-N_FFT = FRAME_SIZE
+class MicrophoneClassifier:
 
-# -------------------------------
-# Load label names
-# -------------------------------
-label_names = np.load("label_names_fsd_urban_merged_with_silence.npy")
-print("Labels:", label_names)
+    def __init__(
+        self,
+        model_path="./yamnet_trained_models/micro_yamnet_int8_2stage.tflite",
+        labels_path="label_names_raw_features.npy",
+        sample_rate=16000,
+        record_seconds=3.0,
+    ):
 
-# -------------------------------
-# Load int8 TFLite model
-# -------------------------------
-interpreter = tf.lite.Interpreter(model_path="sound_model_32_int8_fsd_urban_silence_merged_cnn.tflite")
-interpreter.allocate_tensors()
+        self.SR = sample_rate
+        self.RECORD_SECONDS = record_seconds
+        self.RMS_THRESHOLD = 0.01
 
-input_details = interpreter.get_input_details()
-output_details = interpreter.get_output_details()
+        # Load labels
+        self.label_names = np.load(labels_path, allow_pickle=True)
 
-input_scale, input_zero_point = input_details[0]["quantization"]
-output_scale, output_zero_point = output_details[0]["quantization"]
+        # Load TFLite model
+        self.interpreter = tf.lite.Interpreter(model_path=model_path)
+        self.interpreter.allocate_tensors()
 
-print("Input quant:", input_scale, input_zero_point)
-print("Output quant:", output_scale, output_zero_point)
-print("Model input shape:", input_details[0]["shape"])  # should be (1, 300, 8, 1)
+        self.input_details = self.interpreter.get_input_details()
+        self.output_details = self.interpreter.get_output_details()
 
-# -------------------------------
-# Record audio from mic
-# -------------------------------
-def record_audio(seconds=10.0, sr=8000):
-    print(f"Recording for {seconds} seconds...")
-    audio = sd.rec(int(seconds * sr), samplerate=sr, channels=1, dtype="float32")
-    sd.wait()
-    audio = audio.flatten()
-    print("Recording done.")
-    return audio
+        print("Input shape:", self.input_details[0]["shape"])
+        print("Input dtype:", self.input_details[0]["dtype"])
 
-# -------------------------------
-# Extract MFCC frames EXACTLY like training
-# -------------------------------
-def extract_mfcc_frames(audio):
-    # 1️⃣ Ensure mono
-    if audio.ndim > 1:
-        audio = np.mean(audio, axis=1)
+        self.input_scale, self.input_zero = self.input_details[0]["quantization"]
+        self.output_scale, self.output_zero = self.output_details[0]["quantization"]
 
-    # 2️⃣ Cap / pad to max duration
-    max_samples = int(RECORD_SECONDS * SAMPLE_RATE)
-    if len(audio) > max_samples:
-        audio = audio[:max_samples]
-    else:
-        pad = max_samples - len(audio)
-        audio = np.pad(audio, (0, pad))
+    # Record Audio
+    def record_audio(self):
+        print(f"\nRecording for {self.RECORD_SECONDS} seconds...")
+        audio = sd.rec(
+            int(self.RECORD_SECONDS * self.SR),
+            samplerate=self.SR,
+            channels=1,
+            dtype="float32",
+        )
+        sd.wait()
+        return audio.flatten()
 
-    # 3️⃣ Compute MFCC (frame-by-frame, no aggregation)
-    mfcc = librosa.feature.mfcc(
-        y=audio,
-        sr=SAMPLE_RATE,
-        n_mfcc=N_MFCC,
-        n_fft=FRAME_SIZE,
-        hop_length=HOP_SIZE,
-        win_length=FRAME_SIZE,
-        n_mels=20,
-        fmax=SAMPLE_RATE // 2,
-        window="hann",
-        center=False
-    )  # shape: (8, T)
+    # Perform Silence Detection based on RMS Energy Technique
+    def is_silence(self, audio):
+        rms = np.sqrt(np.mean(audio ** 2))
+        print("RMS Energy:", rms)
+        return rms < self.RMS_THRESHOLD
 
-    mfcc = mfcc.T  # (T, 8)
+    # Extrcat  Logmel the same way it is done during preprocessing
+    def extract_logmel(self, audio):
 
-    # 4️⃣ Fix to exactly 300 frames (pad or crop)
-    if mfcc.shape[0] < 300:
-        mfcc = np.pad(mfcc, ((0, 300 - mfcc.shape[0]), (0, 0)))
-    else:
-        mfcc = mfcc[:300, :]
+        TARGET_SR = 16000
+        MAX_DURATION = 3.0
+        MAX_SAMPLES = int(TARGET_SR * MAX_DURATION)
 
-    # 5️⃣ Add channel dimension for CNN
-    mfcc = mfcc[..., np.newaxis]   # (300, 8, 1)
+        FRAME_SIZE = int(25 * TARGET_SR / 1000)
+        HOP_SIZE = int(10 * TARGET_SR / 1000)
+        N_FFT = FRAME_SIZE
+        MAX_FRAMES = 300
 
-    return mfcc.astype(np.float32)
+        # Remove DC offset
+        audio = audio - np.mean(audio)
 
-# -------------------------------
-# Run prediction on raw audio
-# -------------------------------
-def predict_from_audio(audio):
-    # 1️⃣ Extract MFCC frames (300, 8, 1)
-    x = extract_mfcc_frames(audio)
+        # Pad / truncate waveform
+        if len(audio) < MAX_SAMPLES:
+            pad = np.zeros(MAX_SAMPLES - len(audio), dtype=np.float32)
+            audio = np.concatenate([audio, pad])
+        else:
+            audio = audio[:MAX_SAMPLES]
 
-    # 2️⃣ Quantize to int8
-    x_q = np.round(x / input_scale + input_zero_point).astype(np.int8)
-    x_q = x_q.reshape(1, 300, 8, 1)
+        # STFT
+        stft = librosa.stft(
+            y=audio,
+            n_fft=N_FFT,
+            hop_length=HOP_SIZE,
+            win_length=N_FFT,
+            window="hann",
+            center=False,
+        )
 
-    # 3️⃣ Run inference
-    interpreter.set_tensor(input_details[0]["index"], x_q)
-    interpreter.invoke()
+        magnitude = np.abs(stft) ** 2
 
-    y_q = interpreter.get_tensor(output_details[0]["index"])
+        mel_spec = librosa.feature.melspectrogram(
+            S=magnitude,
+            sr=TARGET_SR,
+            n_mels=64,
+            fmax=TARGET_SR // 2,
+        )
 
-    # 4️⃣ Dequantize output
-    y_float = output_scale * (y_q.astype(np.float32) - output_zero_point)
+        log_mel = np.log(mel_spec + 1e-6)
+        log_mel = log_mel.T  # (T, 64)
 
-    # 5️⃣ Softmax in float (not on Pico)
-    probs = tf.nn.softmax(y_float).numpy()[0]
+        # Pad / truncate frames
+        if log_mel.shape[0] < MAX_FRAMES:
+            pad = np.zeros((MAX_FRAMES - log_mel.shape[0], 64), dtype=np.float32)
+            log_mel = np.vstack([log_mel, pad])
+        else:
+            log_mel = log_mel[:MAX_FRAMES]
 
-    pred_id = int(np.argmax(probs))
-    pred_label = label_names[pred_id]
-    confidence = float(probs[pred_id])
+        return log_mel.astype(np.float32)
 
-    return pred_label, confidence, probs
+    # RUn the inference here
+    def predict(self, audio):
+        # Silence gate
+        if self.is_silence(audio):
+            print("\nPredicted label: silence (energy gate)")
+            # return None, None
 
-# -------------------------------
-# Main
-# -------------------------------
-if __name__ == "__main__":
-    audio = record_audio(RECORD_SECONDS, SAMPLE_RATE)
+        # Extract features
+        features = self.extract_logmel(audio)
 
-    label, conf, probs = predict_from_audio(audio)
+        # Add channel + batch dimension
+        features = np.expand_dims(features, axis=-1)   # (300, 64, 1)
+        features = np.expand_dims(features, axis=0)    # (1, 300, 64, 1)
+        x_q = np.clip(
+            np.round(features / self.input_scale + self.input_zero),
+            -128,
+            127,
+        ).astype(np.int8)
 
-    print("\n--- Prediction Result ---")
-    for i, name in enumerate(label_names):
-        print(f"{name:15s}: {probs[i]:.3f}")
+        # Inference
+        self.interpreter.set_tensor(self.input_details[0]["index"], x_q)
+        self.interpreter.invoke()
 
-    print(f"\nPredicted sound: {label}  (confidence: {conf:.3f})")
+        y_q = self.interpreter.get_tensor(self.output_details[0]["index"])
+
+        # Dequantize
+        y = self.output_scale * (y_q.astype(np.float32) - self.output_zero)
+
+        probs = tf.nn.softmax(y).numpy()[0]
+        pred = np.argmax(probs)
+
+        return pred, probs
+
+    def run(self):
+        audio = self.record_audio()
+        pred, probs = self.predict(audio)
+
+        if pred is None:
+            return
+
+        print(f"\nPredicted label: {self.label_names[pred]}")
+        print("\nClass probabilities:")
+        for i, name in enumerate(self.label_names):
+            print(f"{name:20s}: {probs[i]:.4f}")
+
+if __name__ ==  "__main__":
+    mic = MicrophoneClassifier()
+    mic.run()
