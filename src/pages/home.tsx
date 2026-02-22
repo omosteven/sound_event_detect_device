@@ -5,8 +5,8 @@ const SAMPLE_RATE = 16000;
 const N_MELS = 64;
 const DURATION = 3; // seconds
 const TARGET_FRAMES = 300;
-const HOP_LENGTH = 160;
-const FRAME_LENGTH = 400;
+// const HOP_LENGTH = 160;
+// const FRAME_LENGTH = 400;
 
 const isSilence = (audio: Float32Array, threshold = 0.01) => {
   let sum = 0;
@@ -91,7 +91,7 @@ const Home = () => {
   const [isReadingAudio, setIsReadingAudio] = useState(false);
   const [started, setStarted] = useState(false);
 
-  const [prediction, setPrediction] = useState<string>("None");
+  // const [prediction, setPrediction] = useState<string>("None");
   const [labels, setLabels] = useState<string[]>([]);
 
   const [allPredictions, setAllPredictions] = useState<
@@ -111,8 +111,7 @@ const Home = () => {
   const bufferRef = useRef<Float32Array>(new Float32Array(0));
   const intervalRef = useRef<number | null>(null);
   const modelRef = useRef<any>(null);
-const isInferringRef = useRef(false);
-
+  const isInferringRef = useRef(false);
 
   useEffect(() => {
     fetch("/labels.json")
@@ -227,59 +226,56 @@ const isInferringRef = useRef(false);
   // -----------------------------
   // Inference
   // -----------------------------
-const runInference = async () => {
-  if (!modelRef.current) return;
-  if (isInferringRef.current) return; // prevent overlap
+  const runInference = async () => {
+    if (!modelRef.current) return;
+    if (isInferringRef.current) return; // prevent overlap
 
-  isInferringRef.current = true;
+    isInferringRef.current = true;
 
-  try {
-    const requiredSamples = SAMPLE_RATE * DURATION;
-    if (bufferRef.current.length < requiredSamples) return;
+    try {
+      const requiredSamples = SAMPLE_RATE * DURATION;
+      if (bufferRef.current.length < requiredSamples) return;
 
-    // IMPORTANT: use latest audio, not oldest
-    const audioChunk = bufferRef.current.slice(
-      bufferRef.current.length - requiredSamples
-    );
+      // IMPORTANT: use latest audio, not oldest
+      const audioChunk = bufferRef.current.slice(
+        bufferRef.current.length - requiredSamples,
+      );
 
-    // keep rolling buffer small
-    bufferRef.current = bufferRef.current.slice(
-      bufferRef.current.length - requiredSamples
-    );
+      // keep rolling buffer small
+      bufferRef.current = bufferRef.current.slice(
+        bufferRef.current.length - requiredSamples,
+      );
 
-    if (isSilence(audioChunk)) {
+      if (isSilence(audioChunk)) {
+        updatePredictions({
+          label: "silence",
+          pred: "detected",
+          time: getFormattedDateTime(),
+        });
+        return;
+      }
+
+      const mel = extractLogMel(audioChunk);
+
+      const inputTensor = tf.tensor4d(mel, [1, TARGET_FRAMES, N_MELS, 1]);
+
+      const output = modelRef.current.predict(inputTensor) as tf.Tensor;
+      const data = await output.data();
+
+      const maxIdx = data.indexOf(Math.max(...data));
+      const label = labels[maxIdx] || `Class ${maxIdx}`;
+
       updatePredictions({
-        label: "silence",
-        pred: "detected",
+        label,
+        pred: data[maxIdx].toFixed(2),
         time: getFormattedDateTime(),
       });
-      return;
+
+      tf.dispose([inputTensor, output]);
+    } finally {
+      isInferringRef.current = false;
     }
-
-    const mel = extractLogMel(audioChunk);
-
-    const inputTensor = tf.tensor4d(
-      mel,
-      [1, TARGET_FRAMES, N_MELS, 1]
-    );
-
-    const output = modelRef.current.predict(inputTensor) as tf.Tensor;
-    const data = await output.data();
-
-    const maxIdx = data.indexOf(Math.max(...data));
-    const label = labels[maxIdx] || `Class ${maxIdx}`;
-
-    updatePredictions({
-      label,
-      pred: data[maxIdx].toFixed(2),
-      time: getFormattedDateTime(),
-    });
-
-    tf.dispose([inputTensor, output]);
-  } finally {
-    isInferringRef.current = false;
-  }
-};
+  };
 
   const toggleRecording = () => {
     if (isRecording) {
@@ -293,7 +289,7 @@ const runInference = async () => {
     scrollIntoView();
   }, [allPredictions]);
 
-  console.log({ prediction, isRecording });
+  console.log({ allPredictions, isRecording });
 
   return (
     <div className="home">

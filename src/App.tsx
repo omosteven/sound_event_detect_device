@@ -1,5 +1,3 @@
-import React from "react";
-
 import "./styles/home.scss";
 
 import Home from "./pages/home";
